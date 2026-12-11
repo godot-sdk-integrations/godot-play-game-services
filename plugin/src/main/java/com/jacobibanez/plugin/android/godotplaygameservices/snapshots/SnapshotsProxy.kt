@@ -23,6 +23,7 @@ import com.jacobibanez.plugin.android.godotplaygameservices.signals.SnapshotSign
 import org.godotengine.godot.Dictionary
 import org.godotengine.godot.Godot
 import org.godotengine.godot.plugin.GodotPlugin.emitSignal
+import org.godotengine.godot.plugin.SignalInfo
 
 private enum class Origin {
     SAVE, LOAD
@@ -30,7 +31,10 @@ private enum class Origin {
 
 class SnapshotsProxy(
     private val godot: Godot,
-    private val snapshotsClient: SnapshotsClient = PlayGames.getSnapshotsClient(godot.getActivity()!!)
+    private val snapshotsClient: SnapshotsClient = PlayGames.getSnapshotsClient(godot.getActivity()!!),
+    private val emit: (SignalInfo, Array<out Any?>) -> Unit = { signal, args ->
+        emitSignal(godot, GODOT_PLUGIN_NAME, signal, *args)
+    }
 ) {
     private val tag = SnapshotsProxy::class.java.simpleName
 
@@ -74,30 +78,53 @@ class SnapshotsProxy(
     ) {
         Log.d(tag, "Saving game data with name $fileName and description ${description}.")
         snapshotsClient.open(fileName, true, RESOLUTION_POLICY_HIGHEST_PROGRESS)
-            .addOnSuccessListener { dataOrConflict ->
+            .addOnCompleteListener { openTask ->
+                if (!openTask.isSuccessful) {
+                    Log.e(
+                        tag,
+                        "Error while opening Snapshot $fileName for saving. Cause: ${openTask.exception}"
+                    )
+                    emitGameSaved(false, fileName, description)
+                    return@addOnCompleteListener
+                }
+                val dataOrConflict = openTask.result
                 if (dataOrConflict.isConflict) {
                     handleConflict(Origin.SAVE.name, dataOrConflict.conflict)
-                    return@addOnSuccessListener
+                    return@addOnCompleteListener
                 }
-                dataOrConflict.data?.let { snapshot ->
-                    snapshot.snapshotContents.writeBytes(saveData)
-                    val metadata = SnapshotMetadataChange.Builder().apply {
-                        setDescription(description)
-                        setPlayedTimeMillis(playedTimeMillis)
-                        setProgressValue(progressValue)
-                    }.build()
+                val snapshot = dataOrConflict.data
+                if (snapshot == null) {
+                    Log.e(tag, "No Snapshot $fileName was opened for saving.")
+                    emitGameSaved(false, fileName, description)
+                    return@addOnCompleteListener
+                }
+                if (!snapshot.snapshotContents.writeBytes(saveData)) {
+                    Log.e(tag, "Could not write the data of Snapshot $fileName.")
+                    snapshotsClient.discardAndClose(snapshot)
+                    emitGameSaved(false, fileName, description)
+                    return@addOnCompleteListener
+                }
+                val metadata = SnapshotMetadataChange.Builder().apply {
+                    setDescription(description)
+                    setPlayedTimeMillis(playedTimeMillis)
+                    setProgressValue(progressValue)
+                }.build()
 
-                    snapshotsClient.commitAndClose(snapshot, metadata)
-                    emitSignal(
-                        godot,
-                        GODOT_PLUGIN_NAME,
-                        gameSaved,
-                        true,
-                        fileName,
-                        description
-                    )
-                }
+                snapshotsClient.commitAndClose(snapshot, metadata)
+                    .addOnCompleteListener { commitTask ->
+                        if (!commitTask.isSuccessful) {
+                            Log.e(
+                                tag,
+                                "Error while committing Snapshot $fileName. Cause: ${commitTask.exception}"
+                            )
+                        }
+                        emitGameSaved(commitTask.isSuccessful, fileName, description)
+                    }
             }
+    }
+
+    private fun emitGameSaved(isSaved: Boolean, fileName: String, description: String) {
+        emit(gameSaved, arrayOf(isSaved, fileName, description))
     }
 
     fun loadGame(fileName: String, createIfNotFound: Boolean) {

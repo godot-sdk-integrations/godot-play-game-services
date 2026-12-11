@@ -34,12 +34,20 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    testOptions {
+        // android.util.Log and the other android.jar stubs return defaults in the JVM unit tests.
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
     implementation("com.google.code.gson:gson:2.11.0")
     implementation("com.google.android.gms:play-services-games-v2:21.0.0")
     implementation("org.godotengine:godot:4.5.1.stable")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("io.mockk:mockk:1.13.17")
 
     dokkaPlugin("org.jetbrains.dokka:android-documentation-plugin:1.9.10")
 }
