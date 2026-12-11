@@ -1,0 +1,6 @@
+; A bare project to run the plugin's GDScript tests in (see test_export_plugin.gd).
+config_version=5
+
+[application]
+
+config/name="GodotPlayGameServices tests"

@@ -37,9 +37,11 @@ class AndroidExportPlugin extends EditorExportPlugin:
 
 
 	func _export_begin(features: PackedStringArray, is_debug: bool, path: String, flags: int) -> void:
-		var id = get_option("godot_play_game_services/game_id")
+		if not _supports_platform(get_export_platform()):
+			return
+		var id := _game_id()
 		if id == "":
-			printerr("[{plugin_name}] Export [Game id] is empty.".format({"plugin_name": _plugin_name}))
+			printerr("[{plugin_name}] Export [Game id] is empty: the plugin is left out of this export.".format({"plugin_name": _plugin_name}))
 			print("Please add your game-id here: [Project > Export > Android > godot_play_game_services/game_id].")
 			return
 
@@ -49,14 +51,22 @@ class AndroidExportPlugin extends EditorExportPlugin:
 
 		print("[{plugin_name}] added game-id {id} to [values/strings.xml]".format({"plugin_name": _plugin_name, "id": id}))
 
+	## The preset's game id. Without one the plugin adds nothing to the export: its manifest entry would point at
+	## a game_services_project_id string that only _export_begin writes, and the Gradle build would fail on it.
+	func _game_id() -> String:
+		var id = get_option("godot_play_game_services/game_id")
+		return id.strip_edges() if id is String else ""
+
 	func _get_android_libraries(platform, debug):
+		if not _supports_platform(platform) or _game_id() == "":
+			return PackedStringArray()
 		if debug:
 			return PackedStringArray([_plugin_name + "/bin/debug/" + _plugin_name + "-debug.aar"])
 		else:
 			return PackedStringArray([_plugin_name + "/bin/release/" + _plugin_name + "-release.aar"])
 
 	func _get_android_dependencies(platform: EditorExportPlatform, debug: bool) -> PackedStringArray:
-		if not _supports_platform(platform):
+		if not _supports_platform(platform) or _game_id() == "":
 			return PackedStringArray()
 
 		return PackedStringArray([
@@ -65,7 +75,7 @@ class AndroidExportPlugin extends EditorExportPlugin:
 			])
 
 	func _get_android_manifest_application_element_contents(platform: EditorExportPlatform, debug: bool) -> String:
-		if not _supports_platform(platform):
+		if not _supports_platform(platform) or _game_id() == "":
 			return ""
 
 		return "<meta-data android:name=\"com.google.android.gms.games.APP_ID\" android:value=\"@string/game_services_project_id\"/>"
